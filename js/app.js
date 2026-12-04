@@ -21,7 +21,8 @@ const RANK = (ev) => (ev.refer ? 2 + ev.s : ev.info ? -0.5 : ev.s);
 // ------------------------------------------------------------------ ESTADO
 const SKEY = 'rx3d.settings';
 const settings = Object.assign({ mode: 'local', apiKey: '', model: '', scriptUrl: '', scriptToken: '', merge: true, strip: true }, JSON.parse(localStorage.getItem(SKEY) || '{}'));
-if (!settings.scriptUrl && CONFIG.scriptUrl) settings.scriptUrl = CONFIG.scriptUrl;
+// URL padrão (da publicação) acompanha atualizações, a menos que o usuário tenha digitado outra
+if (CONFIG.scriptUrl && (!settings.scriptUrl || settings.scriptUrlDefault || (CONFIG.replaces || []).includes(settings.scriptUrl))) { settings.scriptUrl = CONFIG.scriptUrl; settings.scriptUrlDefault = true; }
 const saveSettings = () => localStorage.setItem(SKEY, JSON.stringify(settings));
 
 const state = {
@@ -96,7 +97,7 @@ function syncModeUI() {
 modeSel.addEventListener('change', () => { settings.mode = modeSel.value; saveSettings(); syncModeUI(); checkModeReady(); });
 $$('input[name=cfg-mode]').forEach((r) => r.addEventListener('change', () => { settings.mode = r.value; saveSettings(); syncModeUI(); }));
 const CFG = { '#cfg-key': 'apiKey', '#cfg-model': 'model', '#cfg-url': 'scriptUrl', '#cfg-token': 'scriptToken' };
-for (const [sel, k] of Object.entries(CFG)) { $(sel).value = settings[k] || ''; $(sel).addEventListener('change', () => { settings[k] = $(sel).value.trim(); saveSettings(); }); }
+for (const [sel, k] of Object.entries(CFG)) { $(sel).value = settings[k] || ''; $(sel).addEventListener('change', () => { settings[k] = $(sel).value.trim(); if (k === 'scriptUrl') settings.scriptUrlDefault = false; saveSettings(); }); }
 $('#cfg-model').placeholder = DEFAULT_MODEL;
 $('#cfg-merge').checked = settings.merge; $('#cfg-merge').addEventListener('change', (e) => { settings.merge = e.target.checked; saveSettings(); });
 $('#cfg-strip').checked = settings.strip; $('#cfg-strip').addEventListener('change', (e) => { settings.strip = e.target.checked; saveSettings(); });
