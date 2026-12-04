@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <title>Resultados de Exames 3D</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='7' r='5' fill='%238b2fd6'/%3E%3Crect x='10' y='13' width='12' height='16' rx='5' fill='%232fae63'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three.module.min.js" } }</script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo">◉</span> Resultados de Exames <b>3D</b></div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="exames" role="tab">Exames &amp; Boneco</button>
+      <button class="tab" data-tab="evolucao" role="tab">Evolução</button>
+      <button class="tab" data-tab="insulina" role="tab">Insulina</button>
+      <button class="tab" data-tab="config" role="tab" title="Configurações">⚙︎</button>
+    </nav>
+  </header>
+
+  <section class="patient">
+    <label>Sexo
+      <select id="p-sex"><option value="">—</option><option value="F">Feminino</option><option value="M">Masculino</option></select>
+    </label>
+    <label>Idade <input id="p-age" type="number" inputmode="numeric" min="0" max="120" placeholder="anos"></label>
+    <label>Peso <input id="p-weight" type="number" inputmode="decimal" step="0.1" placeholder="kg"></label>
+    <label>Altura <input id="p-height" type="number" inputmode="numeric" placeholder="cm"></label>
+    <span class="bmi" id="p-bmi"></span>
+    <span class="pname" id="p-name"></span>
+    <label class="mode">Leitura
+      <select id="mode">
+        <option value="local">Local (navegador)</option>
+        <option value="claude">IA – chave Claude</option>
+        <option value="appsscript">IA – Apps Script</option>
+      </select>
+    </label>
+  </section>
+
+  <main>
+    <!-- ======================= EXAMES ======================= -->
+    <section class="page active" id="page-exames">
+      <div class="layout">
+        <div class="viewer card">
+          <div id="body3d" class="body3d"></div>
+          <div class="viewbar">
+            <button data-view="front" title="Frente">Frente</button>
+            <button data-view="back" title="Costas">Costas</button>
+            <button data-view="left" title="Lado direito do paciente">D</button>
+            <button data-view="right" title="Lado esquerdo do paciente">E</button>
+            <button data-view="top" title="Cima">Cima</button>
+            <button data-view="bottom" title="Baixo">Baixo</button>
+            <button data-view="reset" title="Recentralizar">⟲</button>
+          </div>
+          <div class="viewtools">
+            <label class="chk" title="No celular/tablet: arraste o dedo sobre o boneco para ver as alterações (desativa a rotação)"><input type="checkbox" id="explore"> 👆 Explorar com o dedo</label>
+            <label class="slider">Pele <input type="range" id="skin" min="0" max="0.6" step="0.02" value="0.22"></label>
+          </div>
+          <div class="legend">
+            <span><i style="background:#2fae63"></i>Normal</span>
+            <span><i style="background:hsl(70,88%,50%)"></i>Leve</span>
+            <span><i style="background:hsl(35,88%,50%)"></i>Moderada</span>
+            <span><i style="background:hsl(2,88%,47%)"></i>Importante</span>
+            <span><i style="background:#8b2fd6"></i>Encaminhar</span>
+            <span><i style="background:#7f8c99"></i>Informativo</span>
+          </div>
+          <div id="organ-title" class="organ-title"></div>
+        </div>
+
+        <div class="side">
+          <div class="card upload" id="drop">
+            <div class="up-row">
+              <label class="btn primary">📄 Adicionar exames
+                <input type="file" id="files" multiple accept=".pdf,.txt,image/*" hidden>
+              </label>
+              <button class="btn" id="btn-paste">Colar texto</button>
+              <button class="btn ghost" id="btn-clear" title="Remover todos os exames carregados">Limpar</button>
+            </div>
+            <div class="hint">PDF, foto (JPG/PNG, com OCR e revisão) ou texto. Os dados ficam só neste navegador e somem ao fechar a página.</div>
+            <div id="docs" class="docs"></div>
+            <div id="status" class="status"></div>
+          </div>
+
+          <div class="card summary" id="summary" hidden></div>
+
+          <div class="card list-card">
+            <div class="list-tools">
+              <select id="f-date" title="Data"></select>
+              <select id="f-show">
+                <option value="alt">Só alterados</option>
+                <option value="all">Todos</option>
+                <option value="ref">Só encaminhamentos</option>
+              </select>
+              <input id="f-q" type="search" placeholder="Buscar exame…">
+            </div>
+            <div id="list" class="list"><div class="empty">Carregue os laudos para ver os resultados no boneco.</div></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================= EVOLUÇÃO ======================= -->
+    <section class="page" id="page-evolucao">
+      <div class="card">
+        <div class="evo-head">
+          <h2>Evolução dos resultados</h2>
+          <div class="evo-actions">
+            <label class="chk"><input type="checkbox" id="evo-alt"> Só exames com alteração</label>
+            <button class="btn" id="btn-csv">Baixar CSV</button>
+            <button class="btn primary" id="btn-save">Salvar na planilha</button>
+          </div>
+        </div>
+        <div id="evo" class="evo"><div class="empty">Carregue exames de datas diferentes para ver a evolução.</div></div>
+      </div>
+    </section>
+
+    <!-- ======================= INSULINA ======================= -->
+    <section class="page" id="page-insulina">
+      <div id="insulin"></div>
+    </section>
+
+    <!-- ======================= CONFIG ======================= -->
+    <section class="page" id="page-config">
+      <div class="card cfg">
+        <h2>Configurações</h2>
+        <p class="muted">Escolha como os laudos são lidos. O modo <b>Local</b> não envia nada para fora do navegador. Os modos de IA enviam o texto do laudo para a API Claude (diretamente ou pelo seu Apps Script). Use só com o consentimento do paciente e preferencialmente remova nome/documento antes.</p>
+
+        <fieldset>
+          <legend>Modo de leitura</legend>
+          <label class="radio"><input type="radio" name="cfg-mode" value="local"> <b>Local</b> – leitor próprio do app (regras + faixas de referência).</label>
+          <label class="radio"><input type="radio" name="cfg-mode" value="claude"> <b>IA – chave Claude no navegador</b> – a chave fica guardada somente neste navegador.</label>
+          <label class="radio"><input type="radio" name="cfg-mode" value="appsscript"> <b>IA – Apps Script</b> – a chave fica no seu Google Apps Script.</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>API Claude (modo “chave no navegador”)</legend>
+          <label>Chave da API <input type="password" id="cfg-key" autocomplete="off" placeholder="sk-ant-…"></label>
+          <label>Modelo <input id="cfg-model" placeholder="claude-opus-5-5"></label>
+          <p class="muted small">Fallback automático de modelo habilitado (se o modelo estiver indisponível, a API usa um equivalente).</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Google Apps Script (IA e/ou salvar na planilha)</legend>
+          <label>URL do App da Web <input id="cfg-url" placeholder="https://script.google.com/macros/s/…/exec"></label>
+          <label>Token (APP_TOKEN) <input type="password" id="cfg-token" autocomplete="off"></label>
+          <div class="row"><button class="btn" id="cfg-test">Testar conexão</button><span id="cfg-test-out" class="muted"></span></div>
+          <p class="muted small">Código e instruções em <code>apps-script/Code.gs</code>. Nada é gravado na planilha sem você clicar em “Salvar na planilha”.</p>
+        </fieldset>
+
+        <fieldset>
+          <legend>Ao usar IA</legend>
+          <label class="chk"><input type="checkbox" id="cfg-merge" checked> Combinar com a leitura local (a IA complementa o que o leitor local não reconheceu)</label>
+          <label class="chk"><input type="checkbox" id="cfg-strip" checked> Remover nome, CPF e documentos do texto antes de enviar</label>
+        </fieldset>
+
+        <fieldset>
+          <legend>Privacidade</legend>
+          <button class="btn" id="cfg-forget">Apagar chave, token e configurações deste navegador</button>
+        </fieldset>
+      </div>
+      <div class="card about">
+        <h3>Sobre as referências</h3>
+        <p class="muted small">As faixas usadas não são as impressas pelos laboratórios, e sim as de diretrizes e referências de maior evidência (ADA/SBD, KDIGO, SBC/ESC, ATA, ACR TI-RADS/BI-RADS/PI-RADS/O-RADS, Fleischner, ACG, OMS, entre outras); a fonte aparece em cada exame. Ferramenta de apoio – não substitui o julgamento clínico.</p>
+      </div>
+    </section>
+  </main>
+
+  <div id="tip" class="tip" hidden></div>
+
+  <dialog id="dlg-text" class="dlg">
+    <form method="dialog">
+      <h3 id="dlg-title">Revisar texto</h3>
+      <p class="muted small" id="dlg-sub">Confira e corrija o texto reconhecido antes de interpretar (principalmente números e vírgulas).</p>
+      <textarea id="dlg-ta" spellcheck="false"></textarea>
+      <div class="row end">
+        <button class="btn ghost" value="cancel">Cancelar</button>
+        <button class="btn primary" value="ok" id="dlg-ok">Interpretar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <footer class="foot">Apoio à decisão clínica – não substitui avaliação médica. Os exames não são armazenados.</footer>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
