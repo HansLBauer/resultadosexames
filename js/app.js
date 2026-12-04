@@ -10,6 +10,7 @@ import { evaluate, addDerived, fmtNum, LEVEL_LABEL, colorOf } from './engine.js'
 import { createBody } from './body3d.js';
 import { renderInsulin, syncInsulin } from './insulin.js';
 import { aiInterpret, saveToSheet, pingScript, DEFAULT_MODEL } from './ai.js';
+import { CONFIG } from './config.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -20,6 +21,7 @@ const RANK = (ev) => (ev.refer ? 2 + ev.s : ev.info ? -0.5 : ev.s);
 // ------------------------------------------------------------------ ESTADO
 const SKEY = 'rx3d.settings';
 const settings = Object.assign({ mode: 'local', apiKey: '', model: '', scriptUrl: '', scriptToken: '', merge: true, strip: true }, JSON.parse(localStorage.getItem(SKEY) || '{}'));
+if (!settings.scriptUrl && CONFIG.scriptUrl) settings.scriptUrl = CONFIG.scriptUrl;
 const saveSettings = () => localStorage.setItem(SKEY, JSON.stringify(settings));
 
 const state = {

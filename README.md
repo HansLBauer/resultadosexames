@@ -48,6 +48,10 @@ Os três modos estão disponíveis para comparação, e um ou dois podem ser rem
 
 Não há etapa de build: as bibliotecas (Three.js 0.170, pdf.js 4.10) estão em `vendor/`. Só o OCR (Tesseract.js) é baixado de um CDN na primeira foto. Para testar localmente, rode `python3 -m http.server` na pasta e abra `http://localhost:8000`.
 
+## Publicar no Netlify
+
+O `netlify.toml` já está pronto (sem build; a pasta publicada é a raiz). Para deixar a URL do Apps Script preenchida no app sem colocá-la no repositório, edite `js/config.js` só na cópia que vai ser publicada.
+
 ## Configurar o Apps Script (opcional)
 
 1. Abra a planilha → **Extensões → Apps Script** e cole o conteúdo de `apps-script/Code.gs`.
