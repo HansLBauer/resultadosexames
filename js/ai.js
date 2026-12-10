@@ -53,8 +53,9 @@ const ORGAN_IDS = Object.keys(ORGANS);
 function schema() {
   const S = (t) => ({ type: [t, 'null'] });
   return {
-    type: 'object', additionalProperties: false, required: ['paciente', 'achados'],
+    type: 'object', additionalProperties: false, required: ['documento', 'paciente', 'achados'],
     properties: {
+      documento: { type: 'string', enum: ['laudo', 'nao_e_exame', 'texto_ilegivel'] },
       paciente: { type: 'object', additionalProperties: false, required: ['sexo', 'idade', 'peso_kg', 'altura_cm', 'data_exame', 'nome'],
         properties: { sexo: { type: 'string', enum: ['F', 'M', '?'] }, idade: S('number'), peso_kg: S('number'), altura_cm: S('number'), data_exame: S('string'), nome: S('string') } },
       achados: { type: 'array', items: { type: 'object', additionalProperties: false,
@@ -74,9 +75,11 @@ function systemPrompt() {
 Extraia TODOS os resultados do laudo recebido (laboratoriais, imagem, ECG) e devolva JSON no esquema fornecido.
 O laudo vem como texto (extraído do PDF, com as colunas separadas por espaços) ou como imagens das páginas (foto ou PDF escaneado): nas imagens, leia cada número com cuidado, com a vírgula decimal, e nunca adivinhe um dígito ilegível (deixe de fora).
 Regras:
-- "paciente": sexo (F/M/? ), idade em anos, peso/altura se constarem, data do exame/coleta (AAAA-MM-DD), nome.
+- "documento": "laudo" quando há resultados de exame; "nao_e_exame" para receita, atestado, encaminhamento, pedido de exame, relatório de consulta ou de contrarreferência (achados vazio); "texto_ilegivel" quando o texto extraído vem embaralhado ou sem os resultados (achados vazio).
+- "paciente": sexo (F/M/? ), idade em anos (só com a data de nascimento, a idade na data do exame), peso/altura se constarem, data do exame/coleta (AAAA-MM-DD), nome.
 - Para cada resultado laboratorial, se corresponder a uma chave da lista abaixo, preencha "chave" e converta "valor" para a unidade indicada entre colchetes (ex.: PCR em mg/L, leucócitos/plaquetas em /µL). Caso contrário, chave=null.
-- Use só o resultado desta coleta: ignore colunas de resultados anteriores e históricos.
+- Use só o resultado desta coleta: ignore colunas de resultados anteriores e históricos. Tempo do controle (plasma padrão), tempo de jejum e horário da coleta não são resultados.
+- Material que não é sangue (urina de 24 horas, urina isolada, líquidos): chave só se for a do próprio material (ex.: prot24); cálcio, sódio ou creatinina da urina não são os do sangue (chave=null, com o material no nome do exame).
 - Resultados qualitativos (reagente, positivo, +, etc.): valor=null e "texto" com o resultado.
 - Laudos de imagem/ECG: um achado por alteração relevante (e um achado "sem alterações" por órgão avaliado normal), com o trecho do laudo em "texto".
 - "gravidade": 0 = normal; 0,15–0,34 = alteração leve (próxima da referência); 0,35–0,64 = moderada; 0,65–1 = muito alterado (além dos limiares de diretrizes).
@@ -166,8 +169,8 @@ export async function aiInterpret(input, settings) {
     }
   };
   let { out, used } = await ask();
-  if (auto && model === TEXT_MODEL && !(out.achados || []).length) {
-    // nada achado no texto (colunas embaralhadas?): o Sonnet confere
+  if (auto && model === TEXT_MODEL && !(out.achados || []).length && out.documento !== 'nao_e_exame') {
+    // nada achado no texto (colunas embaralhadas?): o Sonnet confere; documento que não é exame não é lido de novo
     model = VISION_MODEL;
     ({ out, used } = await ask());
   }

@@ -14,8 +14,75 @@ async function loadPdf() {
   return pdfjs;
 }
 
-// Reconstrói linhas preservando colunas (lacunas grandes viram 3 espaços),
-// o que permite separar "nome | resultado | referência".
+// Reconstrói as linhas com cada coluna na sua posição da página (uma coluna de texto = largura média de um caractere),
+// o que separa "nome | resultado | referência" e deixa o resultado embaixo do título "Resultado".
+export function layoutLines(items) {
+  const rows = [];
+  const widths = [];
+  let x0 = Infinity;
+  for (const it of items) {
+    if (!it.str || !it.str.trim()) continue;
+    const x = it.transform[4];
+    const y = it.transform[5];
+    const h = Math.abs(it.transform[3]) || it.height || 8;
+    let row = rows.find((r) => Math.abs(r.y - y) < Math.max(2, h * 0.45));
+    if (!row) { row = { y, items: [] }; rows.push(row); }
+    row.items.push({ x, w: it.width, s: it.str, h });
+    if (it.width > 0) widths.push(it.width / it.str.length);
+    x0 = Math.min(x0, x);
+  }
+  widths.sort((a, b) => a - b);
+  const col = widths[Math.floor(widths.length / 2)] || 5;
+  rows.sort((a, b) => b.y - a.y);
+  const lines = rows.map((r) => {
+    r.items.sort((a, b) => a.x - b.x);
+    let out = '';
+    let end = null;
+    for (const it of r.items) {
+      const cw = it.s.length ? Math.max(it.w / it.s.length, it.h * 0.35) : it.h * 0.5;
+      let sep = 0;
+      if (end != null) {
+        const gap = it.x - end;
+        if (gap > cw * 2.2) sep = 3;
+        else if (gap > cw * 0.25 && !out.endsWith(' ') && !it.s.startsWith(' ')) sep = 1;
+      }
+      if (end == null || sep === 3) sep = Math.max(sep, Math.round((it.x - x0) / col) - out.length);
+      out += ' '.repeat(Math.max(0, sep)) + it.s;
+      end = it.x + it.w;
+    }
+    return out.replace(/\s+$/, '');
+  });
+  const filled = lines.filter(Boolean);
+  const indent = filled.length ? Math.min(...filled.map((l) => l.length - l.trimStart().length)) : 0;
+  return indent > 0 ? lines.map((l) => l.slice(indent)) : lines;
+}
+
+const EDGE = 15;
+const HASH = /\b[0-9a-f]{24,}\b/gi;
+// material e método pertencem ao exame de baixo: nunca saem como cabeçalho repetido
+const KEEP = /^(material|amostra|m[eé]todo|metodologia)\b/i;
+
+/**
+ * Cabeçalho e rodapé que se repetem em toda página (laboratório, paciente, endereço) saem a partir da segunda vez:
+ * a linha sai quando está nas 15 primeiras ou últimas linhas da página, aparece em pelo menos 3 páginas e já estava
+ * na borda da página anterior. Códigos de verificação longos viram "…".
+ */
+export function dropRepeats(pages) {
+  const norm = (l) => l.trim().replace(/\s+/g, ' ');
+  const edges = pages.map((p) => new Set([...p.slice(0, EDGE), ...p.slice(-EDGE)].map(norm).filter(Boolean)));
+  const count = new Map();
+  for (const e of edges) for (const l of e) count.set(l, (count.get(l) || 0) + 1);
+  return pages.map((p, i) =>
+    p
+      .filter((l, j) => {
+        const k = norm(l);
+        const edge = j < EDGE || j >= p.length - EDGE;
+        return !(i > 0 && edge && k && !KEEP.test(k) && (count.get(k) || 0) >= 3 && edges[i - 1].has(k));
+      })
+      .map((l) => l.replace(HASH, '…')),
+  );
+}
+
 export async function pdfToText(arrayBuffer) {
   const lib = await loadPdf();
   const doc = await lib.getDocument({ data: arrayBuffer }).promise;
@@ -23,37 +90,9 @@ export async function pdfToText(arrayBuffer) {
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
     const tc = await page.getTextContent();
-    // só pedaços com texto: os de espaço puro têm largura própria e escondiam a lacuna entre as colunas
-    const items = tc.items.filter((it) => it.str && it.str.trim() !== '');
-    const rows = [];
-    for (const it of items) {
-      const x = it.transform[4];
-      const y = it.transform[5];
-      const h = Math.abs(it.transform[3]) || it.height || 8;
-      let row = rows.find((r) => Math.abs(r.y - y) < Math.max(2, h * 0.45));
-      if (!row) { row = { y, items: [] }; rows.push(row); }
-      row.items.push({ x, w: it.width, s: it.str, h });
-    }
-    rows.sort((a, b) => b.y - a.y);
-    const lines = rows.map((r) => {
-      r.items.sort((a, b) => a.x - b.x);
-      let out = '';
-      let end = null;
-      for (const it of r.items) {
-        const cw = it.s.length ? Math.max(it.w / it.s.length, it.h * 0.35) : it.h * 0.5;
-        if (end != null) {
-          const gap = it.x - end;
-          if (gap > cw * 2.2) out += '   ';
-          else if (gap > cw * 0.25 && !out.endsWith(' ') && !it.s.startsWith(' ')) out += ' ';
-        }
-        out += it.s;
-        end = it.x + it.w;
-      }
-      return out.replace(/\s+$/, '');
-    });
-    pages.push(lines.join('\n'));
+    pages.push(layoutLines(tc.items));
   }
-  return pages.join('\n\n');
+  return dropRepeats(pages).map((p) => p.join('\n')).join('\n\n');
 }
 
 /** Palavras que todo laudo tem: texto sem nenhuma delas é lixo (fonte sem mapa de caracteres). */
@@ -155,8 +194,8 @@ export function parseMeta(text) {
   if (pw) meta.weight = parseFloat(pw[1].replace(',', '.'));
   const ht = t.match(/\baltura\s*:?\s*(\d[.,]\d{2})\s*(m|cm)?/i);
   if (ht) meta.height = Math.round(parseFloat(ht[1].replace(',', '.')) * 100);
-  const dc = t.match(/(data\s*(da\s*|de\s*)?coleta|coleta\s*\/\s*recebimento|data\s*do\s*exame|data\s*de\s*realiza[cç][aã]o|data\s*do\s*laudo|realizado\s*em|data\s*:)[^0-9\n]{0,25}(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/i);
-  if (dc) meta.date = toISO(dc[3], dc[4], dc[5]);
+  const dc = t.match(/(data\s*((\/|e)\s*hora\s*)?(da\s*|de\s*)?coleta|coleta\s*\/\s*recebimento|data\s*do\s*exame|data\s*de\s*realiza[cç][aã]o|data\s*do\s*laudo|realizado\s*em|data\s*:)[^0-9\n]{0,25}(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/i);
+  if (dc) meta.date = toISO(dc[5], dc[6], dc[7]);
   if (!meta.age && meta.dob) {
     const ref = meta.date ? new Date(meta.date) : new Date();
     const b = new Date(meta.dob);
@@ -238,6 +277,7 @@ const HEADER_URINA = /(urina\s*tipo|urina\s*(i|1)\b|^\s*eas\b|sumario\s*de\s*uri
 const HEADER_FEZES = /(parasitolog|^\s*fezes|coprolog|coprocult|sangue oculto)/i;
 const HEADER_SANGUE = /(hemograma|eritrograma|leucograma|bioquimic|perfil\s*lipidico|coagulograma)/i;
 
+function matCtx(m) { return /urina/.test(m) ? 'urina' : /fezes/.test(m) ? 'fezes' : 'sangue'; }
 function looksQual(s) { return QUAL_START.test(stripAccents(s).trim()); }
 function urineLike(s) { return /campo|p\/c|\/ml\b|^\s*(\+|negativ|ausente|tracos|positiv|raros?|numeros)/i.test(stripAccents(s)); }
 
@@ -294,9 +334,9 @@ export function parseLabs(text, fileMeta = {}) {
     const n = stripAccents(raw).trim();
 
     const mat = n.match(/^material\s*:?\s*(.+)/);
-    if (mat) { ctx = /urina/.test(mat[1]) ? 'urina' : /fezes/.test(mat[1]) ? 'fezes' : 'sangue'; continue; }
-    const dm = n.match(/(data\s*(da\s*|de\s*)?coleta|coleta\s*\/\s*recebimento|data\s*do\s*exame|data\s*de\s*realizacao)[^0-9]{0,25}(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
-    if (dm) { curDate = toISO(dm[3], dm[4], dm[5]); continue; }
+    if (mat) { ctx = matCtx(mat[1]); continue; }
+    const dm = n.match(/(data\s*((\/|e)\s*hora\s*)?(da\s*|de\s*)?coleta|coleta\s*\/\s*recebimento|data\s*do\s*exame|data\s*de\s*realizacao)[^0-9]{0,25}(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2,4})/);
+    if (dm) { curDate = toISO(dm[5], dm[6], dm[7]); continue; }
     const nc = n.replace(/\s+/g, ' ');
     if (HEADER_URINA.test(nc) && nc.length < 90) ctx = 'urina';
     else if (HEADER_FEZES.test(nc) && nc.length < 90) ctx = 'fezes';
@@ -312,6 +352,8 @@ export function parseLabs(text, fileMeta = {}) {
     // encontra o(s) valor(es)
     let valCells = rest.filter(Boolean);
     let consumed = false;
+    // "Material: Urina 24 horas" logo abaixo do nome: o exame é desse material (não o do sangue de mesmo nome)
+    let material = null;
     if (!valCells.length || !(tokenize(valCells[0]) || looksQual(valCells[0]))) {
       // rótulo isolado: valor nas linhas seguintes ("Resultado: ...") ou na anterior (layout em coluna)
       valCells = [];
@@ -322,7 +364,9 @@ export function parseLabs(text, fileMeta = {}) {
         const lc = lj.replace(/^(resultado|[ií]ndice( da amostra)?)\s*:?\s*/i, '').split(/\s{2,}|\t/).filter(Boolean);
         if (!isRes && (/^(inferior|superior|at[eé]|de\s*\d|maior|menor|vide|confira)/i.test(lc[0] || '') || /^\s{90,}/.test(lines[j]))) continue;
         if (lc.length && (tokenize(lc[0]) || looksQual(lc[0])) && !matchDefs(splitLabel(lj).label).length) { valCells = lc; consumed = j === i + 1; break; }
-        if (/^(resultado|material|m[eé]todo|r\s?e\s?s\s?u|data d)/i.test(lj)) continue;
+        const mj = stripAccents(lj).match(/^material\s*:?\s*(.+)/i);
+        if (mj) { material = matCtx(mj[1]); continue; }
+        if (/^(resultado|m[eé]todo|r\s?e\s?s\s?u|data d)/i.test(lj)) continue;
         if (matchDefs(splitLabel(lj).label).length) break;
         break;
       }
@@ -336,15 +380,20 @@ export function parseLabs(text, fileMeta = {}) {
     if (!valCells.length) continue;
     const firstVal = valCells[0];
     const isQual = looksQual(firstVal) && !tokenize(firstVal);
-    const uLike = urineLike(firstVal) || ctx === 'urina';
+    const here = material || ctx;
+    const uLike = urineLike(firstVal) || here === 'urina';
+    // resultado por 24 horas só vale para exame de 24 horas (cálcio de urina de 24 h não é cálcio do sangue)
+    const per24 = /\/\s*24\s*h/i.test(valCells.filter((c) => !RANGE_RE.test(c)).join(' '));
 
     // desambiguação por contexto (sangue x urina x fezes)
     cands = cands.filter(({ d }) => {
       if (d.sec && !d.sec.test(headers.join(' | ') + ' ' + stripAccents(lines.slice(Math.max(0, i - 4), i).join(' ')))) return false;
+      if (per24 && !/24\s*h/i.test(d.u || '') && d.t !== 'q') return false;
       if (d.ctx === 'any' || d.uOnly) return true;
       if (d.ctx === 'urina') return uLike;
-      if (d.ctx === 'fezes') return ctx === 'fezes';
+      if (d.ctx === 'fezes') return here === 'fezes';
       // exame de sangue
+      if (material && material !== 'sangue') return false;
       if (ctx === 'urina' && (isQual || urineLike(firstVal))) return false;
       return true;
     });
