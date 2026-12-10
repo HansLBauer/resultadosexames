@@ -2,20 +2,28 @@
 // Base de referência de exames laboratoriais
 // -----------------------------------------------------------------------------
 // Valores de referência baseados em diretrizes/consensos (e NÃO nos intervalos
-// impressos pelos laboratórios). Principais fontes:
-//  - Hemograma: OMS 2024 (limiares de anemia), Wintrobe's Clinical Hematology 15ª ed.
-//  - Glicemia/HbA1c: ADA Standards of Care 2025; Diretriz SBD 2024-2025
-//  - Lípides: Diretriz Brasileira de Dislipidemias (SBC 2017; atualização 2025)
+// impressos pelos laboratórios). Fontes (conferidas em dezembro de 2026):
+//  - Hemograma: OMS 2024 (limiares de anemia; anemia grave < 8 g/dL), Wintrobe's Clinical Hematology 15ª ed.
+//  - Glicemia/HbA1c: ADA Standards of Care in Diabetes 2026; Diretriz SBD 2025
+//  - Lípides: Diretriz Brasileira de Dislipidemias e Prevenção da Aterosclerose – SBC 2025
+//    (Arq Bras Cardiol 2025;122(9):e20250640): metas de LDL < 115/100/70/50/40; CT ≥ 310 ou LDL ≥ 190 = grave
 //  - Rim: KDIGO 2024 (DRC) – estadiamento por TFG (CKD-EPI 2021) e albuminúria
-//  - Fígado: ACG Clinical Guideline 2017 (Kwo et al.) – LSN ALT 33 (H) / 25 (M)
-//  - Tireoide: ATA 2016/2017; Fontes R et al. 2013 (TSH em idosos brasileiros)
-//  - Vitamina D: Posicionamento SBPC/SBEM 2017
-//  - Ferro: OMS 2020 (ferritina); AGA 2020 (ferritina < 45 ng/mL na investigação)
-//  - PSA: Oesterling 1993 (faixas etárias) / SBU
+//  - Potássio: UK Kidney Association 2023 (atualizada em julho de 2026): normal 3,5–5,3; ≥ 6,0 moderada; ≥ 6,5 grave
+//  - Limites críticos: RCPath G158 (revisão de maio de 2026); RCPA/AACB 2025 (rascunho de 28/08/2025);
+//    Campbell, Lam, Horvath (Clin Chem Lab Med 2018); Kost GJ (JAMA 1990;263:704)
+//  - Sódio: Spasovski 2014 (diretriz europeia de hiponatremia). Cálcio: Minisola (BMJ 2015;350:h2723)
+//  - Fígado: ACG Clinical Guideline 2017 (Kwo et al.) – LSN ALT 33 (H) / 25 (M); ≥ 5× LSN
+//  - Pâncreas: Atlanta revisada 2012 (Banks et al., Gut 2013) – amilase/lipase ≥ 3× LSN
+//  - Tireoide: ATA 2016/2017; ATA/AACE 2012 e ETA 2013 (TSH ≥ 10); Fontes R et al. 2013 (TSH em idosos brasileiros)
+//  - Vitamina D: SBPC/SBEM 2017; Endocrine Society 2024 (sem dosagem de rotina); IOM 2011 (< 12 deficiência)
+//  - Ferro: OMS 2020 (ferritina); AGA 2020 (ferritina < 45 ng/mL na investigação); EASL 2022 (ferritina > 1.000)
+//  - PSA: Oesterling 1993 (faixas etárias) / SBU; EAU 2025 (PSA > 10)
 //  - BNP/NT-proBNP: ESC 2021 IC; NICE NG106 (critérios de encaminhamento)
 //  - Testosterona: Travison et al. 2017 (faixa harmonizada CDC) / AUA 2018
 //  - Urina: IDSA (piúria ≥ 10 leuc/µL); AUA/SUFU 2020 (microhematúria ≥ 3 hem/campo)
-//  - VHS: Miller 1983 (LSN = idade/2 H; (idade+10)/2 M)
+//  - VHS: Miller 1983 (LSN = idade/2 H; (idade+10)/2 M); Fincher & Page 1986 (VHS ≥ 100)
+//  - Outros limiares de "muito alterado": IDSA/ASCO 2018 (neutropenia), ICOG-EO – Valent 2012 (eosinofilia),
+//    ASH 2019 (plaquetas), CHEST 2012 (INR), Bosch 2009 (CK), EAS 2022 (Lp(a)), NICE CG191 (PCR)
 // =============================================================================
 
 // p = { sex: 'F'|'M', age: anos, weight, height }
@@ -55,7 +63,8 @@ export const ORGANS = {
 //  k   chave            n  nome exibido          a  aliases (regex, sem acentos, minúsculas)
 //  u   unidade canônica o  órgãos               g  grupo
 //  r   [lo, hi] ou fn(p) -> faixa de referência (null = sem limite)
-//  sv  [lo, hi] ou fn(p) -> valor em que a alteração é considerada GRAVE (vermelho)
+//  sv  [lo, hi] ou fn(p) -> fim da escala de gravidade (cor mais intensa)
+//  mv  limiar de "muito alterado" da literatura (tabela MUITO_ALTERADO, abaixo): só além dele a cor é vermelha
 //  pl  faixa plausível (para desambiguar separadores de milhar/decimal)
 //  cv  conversões de unidade -> canônica [{re, f}] (multiplica)
 //  ref fn(v,p) -> {esp, motivo} se critério de encaminhamento a especialista/urgência
@@ -128,30 +137,30 @@ export const LABS = [
   { k: 'glicose', n: 'Glicemia de jejum', a: ['glicemia(?!\\s*(media|estimada|pos|2\\s*h|apos))( de jejum| jejum)?', 'glicose(?!\\s*(media|estimada|pos|2\\s*h|apos|urin|6))( de jejum| jejum| plasmatica| serica)?'], u: 'mg/dL', o: ['pancreas'], g: 'Metabolismo glicídico',
     r: [70, 99], sv: [45, 300], pl: [10, 1500], cv: [{ re: /mmol/i, f: 18 }],
     ref: (v) => (v < 54 ? { esp: 'Urgência', motivo: 'Hipoglicemia nível 2 (< 54 mg/dL)' } : v >= 400 ? { esp: 'Urgência', motivo: 'Hiperglicemia ≥ 400 mg/dL – avaliar cetoacidose/estado hiperosmolar' } : null),
-    txt: (v) => (v >= 126 ? 'Compatível com diabetes (ADA/SBD: ≥ 126 mg/dL, confirmar)' : v >= 100 ? 'Glicemia de jejum alterada / pré-diabetes (100–125)' : v < 70 ? 'Hipoglicemia' : ''), src: 'ADA 2025 / SBD 2024' },
+    txt: (v) => (v >= 126 ? 'Compatível com diabetes (ADA/SBD: ≥ 126 mg/dL, confirmar)' : v >= 100 ? 'Glicemia de jejum alterada / pré-diabetes (100–125)' : v < 70 ? 'Hipoglicemia' : ''), src: 'ADA 2026 / SBD 2025' },
   { k: 'glicose_pp', n: 'Glicemia 2 h (TOTG / pós-prandial)', a: ['glicose\\s*(apos|pos|2\\s*h|120)', 'glicemia\\s*(apos|pos|2\\s*h|120)', 'totg.*120', '120 min'], u: 'mg/dL', o: ['pancreas'], g: 'Metabolismo glicídico',
-    r: [0, 139], sv: [null, 350], pl: [20, 1500], cv: [{ re: /mmol/i, f: 18 }], txt: (v) => (v >= 200 ? 'Compatível com diabetes (TOTG 2 h ≥ 200)' : v >= 140 ? 'Tolerância diminuída à glicose (140–199)' : '') },
+    r: [0, 139], sv: [null, 350], pl: [20, 1500], cv: [{ re: /mmol/i, f: 18 }], txt: (v) => (v >= 200 ? 'Compatível com diabetes (TOTG 2 h ≥ 200)' : v >= 140 ? 'Tolerância diminuída à glicose (140–199)' : ''), src: 'ADA 2026 / SBD 2025 (SBD: TOTG 1 h ≥ 209 também diagnostica)' },
   { k: 'hba1c', n: 'Hemoglobina glicada (HbA1c)', a: ['hb\\s*s?\\s*a1c', 'hba1c', 'hemoglobina glica', 'a1c', 'glicohemoglobina'], u: '%', o: ['pancreas'], g: 'Metabolismo glicídico',
     r: [null, 5.6], sv: [null, 12], pl: [2.5, 20], cv: [{ re: /mmol\/mol/i, fn: (v) => v / 10.929 + 2.15 }],
-    txt: (v) => (v >= 6.5 ? 'Compatível com diabetes (≥ 6,5%). Meta terapêutica usual < 7% (individualizar)' : v >= 5.7 ? 'Pré-diabetes (5,7–6,4%)' : ''), src: 'ADA 2025 / SBD 2024' },
+    txt: (v) => (v >= 6.5 ? 'Compatível com diabetes (≥ 6,5%). Meta terapêutica usual < 7% (individualizar)' : v >= 5.7 ? 'Pré-diabetes (5,7–6,4%)' : ''), src: 'ADA 2026 / SBD 2025' },
   { k: 'gme', n: 'Glicose média estimada', a: ['glicose media estimada', 'glicemia media estimada', 'gme', 'eag'], u: 'mg/dL', o: ['pancreas'], g: 'Metabolismo glicídico', info: true },
   { k: 'insulina', n: 'Insulina de jejum', a: ['insulina(?!.*(anti|homa))( basal| de jejum| jejum)?$', 'insulina(?!.*(anti|homa))'], u: 'µUI/mL', o: ['pancreas'], g: 'Metabolismo glicídico', r: [2, 25], sv: [null, 60], pl: [0.1, 500], cap: 0.45 },
   { k: 'homa', n: 'HOMA-IR', a: ['homa[- ]?ir', 'indice homa', 'homa 1'], u: '', o: ['pancreas'], g: 'Metabolismo glicídico', r: [0, 2.7], sv: [null, 8], pl: [0, 60], cap: 0.5, src: 'BRAMS – Geloneze 2009' },
   { k: 'frutosamina', n: 'Frutosamina', a: ['frutosamina'], u: 'µmol/L', o: ['pancreas'], g: 'Metabolismo glicídico', r: [205, 285], sv: [null, 500], pl: [50, 1500] },
   { k: 'peptideoc', n: 'Peptídeo C', a: ['peptideo c'], u: 'ng/mL', o: ['pancreas'], g: 'Metabolismo glicídico', r: [0.8, 3.8], sv: [0.2, 10], pl: [0, 50], cap: 0.5 },
   // ------------------------------------------------------------------ LÍPIDES
-  { k: 'ct', n: 'Colesterol total', a: ['colesterol total', '^colesterol$'], u: 'mg/dL', o: ['vasos', 'coracao'], g: 'Lípides', r: [0, 189], sv: [null, 310], pl: [30, 1500], cv: [{ re: /mmol/i, f: 38.67 }],
-    txt: (v) => (v >= 310 ? 'CT ≥ 310: considerar hipercolesterolemia familiar' : '') },
-  { k: 'ldl', n: 'LDL-colesterol', a: ['ldl', 'colesterol ldl', 'ldl[- ]colesterol'], u: 'mg/dL', o: ['vasos', 'coracao'], g: 'Lípides', r: [0, 129], sv: [null, 250], pl: [5, 1000], cv: [{ re: /mmol/i, f: 38.67 }],
-    txt: (v) => 'Meta conforme risco CV (SBC): baixo < 115-130; intermediário < 100; alto < 70; muito alto < 50.' + (v >= 190 ? ' LDL ≥ 190: suspeita de hipercolesterolemia familiar – risco alto por definição.' : ''),
+  { k: 'ct', n: 'Colesterol total', a: ['colesterol total', '^colesterol$'], u: 'mg/dL', o: ['vasos', 'coracao'], g: 'Lípides', r: [0, 189], sv: [null, 500], pl: [30, 1500], cv: [{ re: /mmol/i, f: 38.67 }],
+    txt: (v) => (v >= 310 ? 'CT ≥ 310: hipercolesterolemia grave – considerar hipercolesterolemia familiar (SBC 2025)' : ''), src: 'SBC 2025' },
+  { k: 'ldl', n: 'LDL-colesterol', a: ['ldl', 'colesterol ldl', 'ldl[- ]colesterol'], u: 'mg/dL', o: ['vasos', 'coracao'], g: 'Lípides', r: [0, 114], sv: [null, 300], pl: [5, 1000], cv: [{ re: /mmol/i, f: 38.67 }], src: 'SBC 2025 (meta do risco baixo)',
+    txt: (v) => 'Meta conforme risco CV (SBC 2025): baixo < 115; intermediário < 100; alto < 70; muito alto < 50; extremo < 40.' + (v >= 190 ? ' LDL ≥ 190: hipercolesterolemia grave – suspeitar de hipercolesterolemia familiar; risco alto por definição.' : ''),
     ref: (v) => (v >= 190 ? { esp: 'Cardiologia / Lipidologia (se HF provável)', motivo: 'LDL ≥ 190 mg/dL – rastrear hipercolesterolemia familiar (critérios Dutch Lipid Clinic)' } : null) },
   { k: 'hdl', n: 'HDL-colesterol', a: ['hdl(?!.*nao)', 'colesterol hdl', 'hdl[- ]colesterol'], u: 'mg/dL', o: ['vasos', 'coracao'], g: 'Lípides', r: (p) => [F(p) ? 50 : 40, null], sv: [20, null], pl: [5, 200], cv: [{ re: /mmol/i, f: 38.67 }], cap: 0.5 },
-  { k: 'naohdl', n: 'Não-HDL colesterol', a: ['nao[- ]?hdl'], u: 'mg/dL', o: ['vasos', 'coracao'], g: 'Lípides', r: [0, 159], sv: [null, 280], pl: [10, 1500] },
-  { k: 'tg', n: 'Triglicérides', a: ['triglicer', 'triglicerideos', 'triacilglicer'], u: 'mg/dL', o: ['vasos', 'pancreas'], g: 'Lípides', r: [0, 149], sv: [null, 1000], pl: [10, 10000], cv: [{ re: /mmol/i, f: 88.57 }],
+  { k: 'naohdl', n: 'Não-HDL colesterol', a: ['nao[- ]?hdl'], u: 'mg/dL', o: ['vasos', 'coracao'], g: 'Lípides', r: [0, 144], sv: [null, 280], pl: [10, 1500], src: 'SBC 2025 (metas: < 145 baixo, < 130 intermediário, < 100 alto, < 80 muito alto, < 70 extremo)' },
+  { k: 'tg', n: 'Triglicérides', a: ['triglicer', 'triglicerideos', 'triacilglicer'], u: 'mg/dL', o: ['vasos', 'pancreas'], g: 'Lípides', r: [0, 149], sv: [null, 1000], pl: [10, 10000], cv: [{ re: /mmol/i, f: 88.57 }], src: 'SBC 2025 (< 150 em jejum; < 175 sem jejum)',
     ref: (v) => (v >= 1000 ? { esp: 'Endocrinologia / Urgência se dor abdominal', motivo: 'TG ≥ 1.000 mg/dL – alto risco de pancreatite (quilomicronemia)' } : null),
     txt: (v) => (v >= 500 ? 'TG ≥ 500: tratar para reduzir risco de pancreatite' : '') },
   { k: 'vldl', n: 'VLDL-colesterol', a: ['vldl'], u: 'mg/dL', o: ['vasos'], g: 'Lípides', r: [0, 30], sv: [null, 100], pl: [1, 1000], cap: 0.3 },
-  { k: 'lpa', n: 'Lipoproteína(a)', a: ['lipoproteina\\s*\\(?a\\)?', 'lp\\s*\\(a\\)'], u: 'mg/dL', o: ['vasos', 'coracao'], g: 'Lípides', r: [0, 50], sv: [null, 180], pl: [0, 500], cv: [{ re: /nmol/i, f: 0.4 }], src: 'EAS 2022' },
+  { k: 'lpa', n: 'Lipoproteína(a)', a: ['lipoproteina\\s*\\(?a\\)?', 'lp\\s*\\(a\\)'], u: 'mg/dL', o: ['vasos', 'coracao'], g: 'Lípides', r: [0, 49], sv: [null, 300], pl: [0, 500], cv: [{ re: /nmol/i, f: 0.4 }], src: 'SBC 2025 / EAS 2022' },
   { k: 'apob', n: 'Apolipoproteína B', a: ['apolipoproteina b', 'apo\\s*b'], u: 'mg/dL', o: ['vasos'], g: 'Lípides', r: [0, 100], sv: [null, 200], pl: [10, 500] },
   // --------------------------------------------------------------------- RIM
   { k: 'creat', n: 'Creatinina', a: ['creatinina(?!\\s*(urin|na urina|em urina|.*clearance))( serica| no sangue| plasmatica)?'], u: 'mg/dL', o: ['rins'], g: 'Função renal',
@@ -171,7 +180,7 @@ export const LABS = [
     cv: [{ re: /(µ|u)mol/i, f: 1 / 59.48 }], txt: (v) => (v > 6.8 ? 'Hiperuricemia (> 6,8 = saturação do urato). Em gota, alvo < 6 (ACR 2020)' : '') },
   { k: 'na', n: 'Sódio', a: ['sodio', '^na\\+?$'], u: 'mmol/L', o: ['rins'], g: 'Eletrólitos', r: [135, 145], sv: [120, 160], pl: [90, 200],
     ref: (v) => (v < 125 || v > 155 ? { esp: 'Urgência', motivo: v < 125 ? 'Hiponatremia grave (< 125)' : 'Hipernatremia grave (> 155)' } : null) },
-  { k: 'k', n: 'Potássio', a: ['potassio', '^k\\+?$'], u: 'mmol/L', o: ['rins', 'coracao'], g: 'Eletrólitos', r: [3.5, 5.1], sv: [2.5, 6.5], pl: [1, 12],
+  { k: 'k', n: 'Potássio', a: ['potassio', '^k\\+?$'], u: 'mmol/L', o: ['rins', 'coracao'], g: 'Eletrólitos', r: [3.5, 5.3], sv: [2.0, 7.0], pl: [1, 12], src: 'UK Kidney Association 2026',
     ref: (v) => (v < 2.8 || v >= 6.0 ? { esp: 'Urgência (ECG imediato)', motivo: v < 2.8 ? 'Hipocalemia grave' : 'Hipercalemia ≥ 6,0 mmol/L' } : null) },
   { k: 'cl', n: 'Cloro', a: ['cloro', 'cloreto'], u: 'mmol/L', o: ['rins'], g: 'Eletrólitos', r: [98, 107], sv: [85, 120], pl: [60, 150], cap: 0.5 },
   { k: 'ca', n: 'Cálcio total', a: ['calcio(?!\\s*(ion|urin))( total| serico)?'], u: 'mg/dL', o: ['ossos', 'tireoide'], g: 'Eletrólitos', r: [8.6, 10.2], sv: [6.5, 13], pl: [3, 20], cv: [{ re: /mmol/i, f: 4.008 }],
@@ -212,9 +221,9 @@ export const LABS = [
   { k: 'ldh', n: 'LDH (desidrogenase láctica)', a: ['ldh', 'lactato desidrogenase', 'desidrogenase lat'], u: 'U/L', o: ['sangue'], g: 'Inflamação', r: [135, 225], sv: [null, 1000], pl: [20, 20000] },
   // ------------------------------------------------------------------- FERRO
   { k: 'ferritina', n: 'Ferritina', a: ['ferritina'], u: 'ng/mL', o: ['sangue', 'figado'], g: 'Ferro e vitaminas',
-    r: (p) => [30, F(p) && age(p) < 50 ? 200 : 400], sv: [-10, 1500], pl: [0.5, 100000],
+    r: (p) => [30, F(p) ? 150 : 200], sv: [-10, 2000], pl: [0.5, 100000],
     ref: (v) => (v >= 1000 ? { esp: 'Hematologia / Hepatologia', motivo: 'Ferritina ≥ 1.000 ng/mL – investigar sobrecarga de ferro (hemocromatose), hepatopatia, inflamação' } : null),
-    txt: (v) => (v < 15 ? 'Depleção de ferro (OMS < 15)' : v < 30 ? 'Provável ferropenia (< 30; AGA: < 45 na investigação de anemia)' : v > 400 ? 'Hiperferritinemia: inflamação, esteatose, álcool, sobrecarga de ferro (ver saturação de transferrina)' : ''), src: 'OMS 2020 / AGA 2020' },
+    txt: (v, p) => (v < 15 ? 'Depleção de ferro (OMS < 15)' : v < 30 ? 'Provável ferropenia (< 30; AGA: < 45 na investigação de anemia)' : v > (F(p) ? 150 : 200) ? 'Hiperferritinemia (OMS 2020: > 150 M, > 200 H): inflamação, esteatose, álcool, sobrecarga de ferro (ver saturação de transferrina)' : ''), src: 'OMS 2020 / AGA 2020' },
   { k: 'ferro', n: 'Ferro sérico', a: ['ferro serico', '^ferro$', 'ferro(?!.*(capac|ligac|transf))'], u: 'µg/dL', o: ['sangue'], g: 'Ferro e vitaminas', r: [60, 170], sv: [20, 300], pl: [2, 1000], cap: 0.5 },
   { k: 'ist', n: 'Saturação de transferrina', a: ['saturacao (da |de )?transferrina', 'indice de saturacao', 'ist\\b'], u: '%', o: ['sangue'], g: 'Ferro e vitaminas', r: [20, 45], sv: [8, 85], pl: [1, 100],
     txt: (v) => (v < 20 ? 'Baixa: ferropenia' : v > 45 ? 'Elevada: rastrear hemocromatose (HFE) se ferritina alta' : '') },
@@ -225,7 +234,7 @@ export const LABS = [
   { k: 'folato', n: 'Ácido fólico (folato)', a: ['acido folico', 'folato'], u: 'ng/mL', o: ['sangue'], g: 'Ferro e vitaminas', r: [4, null], sv: [1.5, null], pl: [0.3, 100] },
   { k: 'vitd', n: 'Vitamina D (25-OH)', a: ['vitamina d(\\s*[-–]?\\s*25\\s*[-–]?\\s*hidroxi)?', '25\\s*[-–]?\\s*hidroxi\\s*-?\\s*vitamina d', '25[- ]?hidroxivitamina d', '25\\s*\\(?oh\\)?\\s*(vitamina )?d', 'calcidiol'], u: 'ng/mL', o: ['ossos'], g: 'Ferro e vitaminas',
     r: (p) => [age(p) >= 60 ? 30 : 20, 100], sv: [8, 150], pl: [1, 400], cv: [{ re: /nmol/i, f: 0.4 }],
-    txt: (v, p) => (v < 12 ? 'Deficiência grave (< 12)' : v < 20 ? 'Deficiência (< 20 ng/mL)' : v < 30 && age(p) >= 60 ? 'Insuficiente para grupos de risco/≥ 60 anos (alvo 30–60)' : v > 100 ? 'Risco de toxicidade/hipercalcemia' : ''), src: 'SBPC/SBEM 2017' },
+    txt: (v, p) => (v < 12 ? 'Deficiência grave (< 12)' : v < 20 ? 'Deficiência (< 20 ng/mL)' : v < 30 && age(p) >= 60 ? 'Insuficiente para grupos de risco/≥ 60 anos (alvo 30–60)' : v > 100 ? 'Risco de toxicidade/hipercalcemia' : ''), src: 'SBPC/SBEM 2017; Endocrine Society 2024 (não dosar de rotina)' },
   { k: 'zinco', n: 'Zinco', a: ['zinco'], u: 'µg/dL', o: ['sangue'], g: 'Ferro e vitaminas', r: [70, 120], sv: [30, 200], pl: [5, 500], cap: 0.4 },
   { k: 'vitc', n: 'Vitamina C', a: ['vitamina c', 'acido ascorbico'], u: 'mg/dL', o: ['sangue'], g: 'Ferro e vitaminas', r: [0.2, 2.1], sv: [0.05, null], pl: [0, 10], cap: 0.4 },
   { k: 'homocisteina', n: 'Homocisteína', a: ['homocisteina'], u: 'µmol/L', o: ['vasos'], g: 'Ferro e vitaminas', r: [5, 15], sv: [null, 50], pl: [1, 300], cap: 0.55 },
@@ -311,7 +320,7 @@ export const LABS = [
   // ------------------------------------------------------------ MARCADORES
   { k: 'psa', n: 'PSA total', a: ['psa total', '^psa(?!.*livre)', 'antigeno prostatico especifico(?!.*livre)'], u: 'ng/mL', o: ['prostata'], g: 'Próstata',
     r: (p) => [0, age(p) < 50 ? 2.5 : age(p) < 60 ? 3.5 : age(p) < 70 ? 4.5 : 6.5], sv: [null, 20], pl: [0, 10000],
-    ref: (v, p) => (v > (age(p) < 50 ? 2.5 : age(p) < 60 ? 3.5 : age(p) < 70 ? 4.5 : 6.5) || v >= 4 ? { esp: 'Urologia', motivo: 'PSA acima do limite para a idade – avaliação urológica' } : null), src: 'Oesterling 1993 / SBU' },
+    ref: (v, p) => (v > (age(p) < 50 ? 2.5 : age(p) < 60 ? 3.5 : age(p) < 70 ? 4.5 : 6.5) || v >= 4 ? { esp: 'Urologia', motivo: 'PSA acima do limite para a idade – avaliação urológica' } : null), src: 'Oesterling 1993 / SBU; EAU 2025' },
   { k: 'psal', n: 'PSA livre', a: ['psa livre(?!.*relacao)'], u: 'ng/mL', o: ['prostata'], g: 'Próstata', info: true },
   { k: 'psarel', n: 'Relação PSA livre/total', a: ['relacao psa', 'psa livre\\s*/\\s*(psa )?total', 'relacao livre\\s*/\\s*total'], u: '%', o: ['prostata'], g: 'Próstata', r: [25, null], sv: [8, null], pl: [0, 100], scale: [{ max: 1, f: 100 }], cap: 0.45,
     txt: () => 'Relação < 25% aumenta probabilidade de câncer quando PSA 4–10' },
@@ -391,6 +400,51 @@ export const LABS = [
   { k: 'coprocult', n: 'Coprocultura', a: ['coprocultura'], t: 'q', o: ['intestino'], g: 'Fezes', ctx: 'any', normalRe: /negativ|flora (normal|habitual)|nao (houve|foram)/, pos: { s: 0.5, txt: 'Patógeno entérico isolado' } },
 ];
 
+
+// ------------------------------------------------- "MUITO ALTERADO" (literatura)
+// Limiar além do qual o resultado é "muito alterado" segundo diretrizes e estudos (não segundo o laudo).
+// lo/hi: [operador, valor] na unidade canônica do exame; fn(p) quando depende do sexo/idade.
+// Só além desse limiar a alteração fica vermelha ("Muito alterado"); antes dele, no máximo laranja.
+const uln = (f, m) => (p) => (F(p) ? f : m);
+export const MUITO_ALTERADO = {
+  hb: { lo: ['<', 8], hi: ['>=', 20], src: 'OMS 2024 (anemia grave < 8 g/dL); Kost 1990 (≥ 20 g/dL)' },
+  ht: { lo: ['<', 18], hi: ['>=', 61], src: 'Kost 1990 (limites críticos)' },
+  leuco: { lo: ['<', 2000], hi: ['>=', 37000], src: 'Kost 1990 (limites críticos)' },
+  neutro: { lo: ['<', 500], src: 'IDSA/ASCO 2018 (neutropenia grave < 500/µL)' },
+  eos: { hi: ['>=', 1500], src: 'ICOG-EO – Valent 2012 (hipereosinofilia ≥ 1.500/µL)' },
+  plaq: { lo: ['<=', 30000], hi: ['>=', 1000000], src: 'RCPath G158 2026 (≤ 30 mil e ≥ 1 milhão/µL); ASH 2019 (PTI: tratar < 30 mil)' },
+  vhs: { hi: ['>=', 100], src: 'Fincher & Page 1986 (VHS ≥ 100: infecção, neoplasia, arterite)' },
+  inr: { hi: ['>', 4.5], src: 'CHEST 2012 – Holbrook (INR > 4,5)' },
+  glicose: { lo: ['<', 54], hi: ['>=', 300], src: 'ADA 2026 (hipoglicemia nível 2 < 54; ≥ 300: considerar insulina)' },
+  glicose_pp: { lo: ['<', 54], hi: ['>=', 300], src: 'ADA 2026 (hipoglicemia nível 2 < 54; ≥ 300: considerar insulina)' },
+  hba1c: { hi: ['>', 10], src: 'ADA 2026 (A1C > 10%: considerar insulina)' },
+  ct: { hi: ['>=', 310], src: 'SBC 2025 (CT ≥ 310: hipercolesterolemia grave, suspeitar de HF)' },
+  ldl: { hi: ['>=', 190], src: 'SBC 2025 (LDL ≥ 190: hipercolesterolemia grave, suspeitar de HF)' },
+  tg: { hi: ['>=', 500], src: 'ADA 2026 / ACC-AHA 2018 (≥ 500: risco de pancreatite)' },
+  lpa: { hi: ['>', 180], src: 'EAS 2022 (> 180 mg/dL: risco equivalente à HF)' },
+  creat: { hi: ['>=', 4], src: 'RCPath G158 2026 (≥ 354 µmol/L = 4,0 mg/dL)' },
+  egfr: { lo: ['<', 30], src: 'KDIGO 2024 (< 30: DRC G4–G5, encaminhar à nefrologia)' },
+  clcr: { lo: ['<', 30], src: 'KDIGO 2024 (< 30 mL/min)' },
+  ureia: { hi: ['>=', 180], src: 'RCPath G158 2026 (ureia ≥ 30 mmol/L ≈ 180 mg/dL)' },
+  acr: { hi: ['>=', 300], src: 'KDIGO 2024 (A3 ≥ 300 mg/g: encaminhar)' },
+  na: { lo: ['<', 125], hi: ['>', 155], src: 'Spasovski 2014 (hiponatremia profunda < 125); RCPA/AACB 2025 (> 155)' },
+  k: { lo: ['<=', 2.5], hi: ['>=', 6], src: 'RCPath G158 2026 (≤ 2,5); UKKA 2026 (≥ 6,0 moderada: repetir em 1 dia útil; ≥ 6,5 grave)' },
+  ca: { lo: ['<', 7], hi: ['>=', 12], src: 'RCPA/AACB 2025 (< 1,70–1,80 mmol/L ≈ 7 mg/dL); Minisola 2015 (≥ 12: hipercalcemia moderada/grave)' },
+  caion: { lo: ['<', 0.78], hi: ['>', 1.58], src: 'Kost 1990 (limites críticos)' },
+  mg: { lo: ['<', 0.97], hi: ['>', 4.86], src: 'RCPA/AACB 2025 (< 0,40 e > 2,00 mmol/L)' },
+  p: { lo: ['<', 0.99], src: 'RCPA/AACB 2025 (adultos < 0,32 mmol/L)' },
+  ast: { hi: (p) => ['>=', 5 * uln(32, 40)(p)], src: 'ACG 2017 – Kwo (≥ 5× LSN: elevação moderada a grave)' },
+  alt: { hi: (p) => ['>=', 5 * uln(25, 33)(p)], src: 'ACG 2017 – Kwo (≥ 5× LSN: elevação moderada a grave)' },
+  amilase: { hi: ['>=', 300], src: 'Atlanta revisada 2012 (≥ 3× LSN)' },
+  lipase: { hi: ['>=', 180], src: 'Atlanta revisada 2012 (≥ 3× LSN)' },
+  ck: { hi: (p) => ['>=', 5 * uln(192, 308)(p)], src: 'Bosch 2009 (rabdomiólise: > 5× LSN)' },
+  ferritina: { hi: ['>', 1000], src: 'EASL 2022 (> 1.000: risco de lesão hepática na sobrecarga de ferro)' },
+  vitd: { lo: ['<', 12], hi: ['>', 100], src: 'IOM 2011 / consenso global 2016 (< 12: deficiência); SBPC/SBEM 2017 (> 100: risco de toxicidade)' },
+  pcr: { hi: ['>', 100], src: 'NICE CG191 (PCR > 100 mg/L)' },
+  tsh: { lo: ['<', 0.1], hi: ['>=', 10], src: 'ATA 2016 (< 0,1: suprimido); ATA/AACE 2012 e ETA 2013 (≥ 10: tratar)' },
+  psa: { hi: ['>', 10], src: 'EAU 2025 (PSA > 10: risco intermediário/alto)' },
+};
+
 // ---- utilidades exportadas
 export function titer(txt) {
   const m = String(txt).match(/1\s*[:/]\s*(\d{1,5})/);
@@ -408,6 +462,7 @@ for (const d of LABS) {
 }
 
 export const BY_KEY = Object.fromEntries(LABS.map((d) => [d.k, d]));
+for (const [k, m] of Object.entries(MUITO_ALTERADO)) { BY_KEY[k].mv = m; }
 
 export const GROUP_ORDER = ['Hemograma', 'Coagulação', 'Metabolismo glicídico', 'Lípides', 'Função renal', 'Eletrólitos', 'Fígado', 'Pâncreas', 'Ferro e vitaminas',
   'Inflamação', 'Reumatologia', 'Músculo / Coração', 'Tireoide', 'Hormônios', 'Próstata', 'Marcadores tumorais', 'Sorologias', 'Urina tipo I', 'Fezes', 'Imagem', 'Eletrocardiograma', 'Outros'];

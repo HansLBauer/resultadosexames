@@ -61,7 +61,7 @@
             <span><i style="background:#2fae63"></i>Normal</span>
             <span><i style="background:hsl(70,88%,50%)"></i>Leve</span>
             <span><i style="background:hsl(35,88%,50%)"></i>Moderada</span>
-            <span><i style="background:hsl(2,88%,47%)"></i>Importante</span>
+            <span title="Além do limiar de diretrizes e estudos (não da referência do laudo)"><i style="background:hsl(2,88%,47%)"></i>Muito alterado</span>
             <span><i style="background:#8b2fd6"></i>Encaminhar</span>
             <span><i style="background:#7f8c99"></i>Informativo</span>
           </div>
@@ -77,7 +77,7 @@
               <button class="btn" id="btn-paste">Colar texto</button>
               <button class="btn ghost" id="btn-clear" title="Remover todos os exames carregados">Limpar</button>
             </div>
-            <div class="hint">PDF, foto (JPG/PNG, com OCR e revisão) ou texto. Os dados ficam só neste navegador e somem ao fechar a página.</div>
+            <div class="hint">PDF, foto (JPG/PNG) ou texto. Com IA: o texto do PDF vai ao Claude Haiku 5.5 (menos de 1 centavo por laudo); foto ou PDF escaneado vão como imagem ao Claude Sonnet 5.5 (várias fotos do mesmo laudo: escolha todas juntas). Sem IA, a foto passa pelo OCR com revisão. Os dados ficam só neste navegador e somem ao fechar a página.</div>
             <div id="docs" class="docs"></div>
             <div id="status" class="status"></div>
           </div>
@@ -136,8 +136,8 @@
         <fieldset>
           <legend>API Claude (modo “chave no navegador”)</legend>
           <label>Chave da API <input type="password" id="cfg-key" autocomplete="off" placeholder="sk-ant-…"></label>
-          <label>Modelo <input id="cfg-model" placeholder="claude-opus-5-5"></label>
-          <p class="muted small">Fallback automático de modelo habilitado (se o modelo estiver indisponível, a API usa um equivalente).</p>
+          <label>Modelo <input id="cfg-model" placeholder="automático"></label>
+          <p class="muted small">Deixe em branco para o automático, o mais barato sem perder a leitura: texto do PDF → Claude Haiku 5.5; foto ou PDF escaneado → Claude Sonnet 5.5 (a imagem vai como está, sem remover o nome); se o Haiku recusar ou não achar resultados, o Sonnet lê de novo. Preencha só para forçar outro modelo (ex.: claude-opus-5-5). O custo de cada laudo, pelos tokens cobrados, aparece na lista de exames.</p>
         </fieldset>
 
         <fieldset>

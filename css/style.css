@@ -82,6 +82,8 @@ main { padding: 0 14px 14px; }
 .it .val small { font-weight: 400; color: var(--muted); }
 .it .sub { grid-column: 2 / 4; font-size: .8rem; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
 .it .txt { grid-column: 2 / 4; font-size: .83rem; }
+.it .crit { grid-column: 2 / 4; font-size: .83rem; font-weight: 600; color: #c62828; border-right: 4px solid #e53935; background: rgba(229, 57, 53, .08); padding: 3px 8px; border-radius: 6px; }
+.it .crit small { display: block; font-weight: 400; color: var(--muted); }
 .it .detail { grid-column: 2 / 4; font-size: .8rem; color: var(--muted); display: none; border-top: 1px dashed var(--line); padding-top: 4px; margin-top: 2px; }
 .it.open .detail { display: block; }
 .badge { display: inline-block; font-size: .72rem; padding: 1px 7px; border-radius: 99px; color: #fff; font-weight: 600; }
@@ -161,3 +163,5 @@ table.rx td:first-child, table.rx th:first-child { text-align: left; font-weight
   .patient input { width: 70px; }
   main { padding: 0 8px 10px; } .patient { padding: 8px; }
 }
+@media (prefers-color-scheme: dark) { .it .crit { color: #ff8a80; background: rgba(255, 82, 82, .12); } }
+.doc-cost { padding: 6px 4px 0; }

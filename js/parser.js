@@ -23,7 +23,8 @@ export async function pdfToText(arrayBuffer) {
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
     const tc = await page.getTextContent();
-    const items = tc.items.filter((it) => it.str && it.str.trim() !== '' || (it.str === ' '));
+    // só pedaços com texto: os de espaço puro têm largura própria e escondiam a lacuna entre as colunas
+    const items = tc.items.filter((it) => it.str && it.str.trim() !== '');
     const rows = [];
     for (const it of items) {
       const x = it.transform[4];
@@ -53,6 +54,59 @@ export async function pdfToText(arrayBuffer) {
     pages.push(lines.join('\n'));
   }
   return pages.join('\n\n');
+}
+
+/** Palavras que todo laudo tem: texto sem nenhuma delas é lixo (fonte sem mapa de caracteres). */
+const REPORT_WORDS = /(^|[^a-zà-ú])(de|da|do|e|em|para|com|resultado|refer[eê]ncia|valor(es)?|exame|material|m[eé]todo|coleta|paciente|data|mg|dl|ml)(?=[^a-zà-ú]|$)/gi;
+
+/** true quando o texto do PDF dá para ler (e não é PDF escaneado ou com fonte sem mapa). */
+export function usableText(text) {
+  return text.replace(/\s/g, '').length >= 40 && (text.match(REPORT_WORDS) || []).length >= 3;
+}
+
+// ----------------------------------------------------------------- IMAGENS PARA A IA
+// Maior tamanho que o Claude lê sem reduzir: lado maior até 2576 px e até 4784 blocos de 28×28 px.
+function visionSize(w, h) {
+  const k = Math.min(1, 2576 / Math.max(w, h), Math.sqrt((4784 * 28 * 28) / (w * h)));
+  return { w: Math.max(1, Math.floor(w * k)), h: Math.max(1, Math.floor(h * k)) };
+}
+
+function canvasToJpeg(canvas) {
+  const url = canvas.toDataURL('image/jpeg', 0.9);
+  return { media_type: 'image/jpeg', data: url.slice(url.indexOf(',') + 1) };
+}
+
+/** Páginas do PDF (escaneado) como JPEG em base64, até `max` páginas. */
+export async function pdfToImages(arrayBuffer, max = 20) {
+  const lib = await loadPdf();
+  const doc = await lib.getDocument({ data: arrayBuffer }).promise;
+  const out = [];
+  for (let n = 1; n <= Math.min(doc.numPages, max); n++) {
+    const page = await doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const { w } = visionSize(base.width * 4, base.height * 4);
+    const viewport = page.getViewport({ scale: w / base.width });
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.floor(viewport.width); canvas.height = Math.floor(viewport.height);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    out.push(canvasToJpeg(canvas));
+  }
+  return out;
+}
+
+/** Foto do laudo como JPEG em base64, no tamanho que o Claude lê sem reduzir (já endireitada pela orientação EXIF). */
+export async function imageToJpeg(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const { w, h } = visionSize(bmp.width, bmp.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(bmp, 0, 0, w, h);
+  bmp.close?.();
+  return canvasToJpeg(canvas);
 }
 
 // ----------------------------------------------------------------- OCR

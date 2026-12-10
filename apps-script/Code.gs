@@ -49,7 +49,8 @@ function interpret_(request, props) {
   var send = function (withFallback) {
     var headers = { 'x-api-key': key, 'anthropic-version': '2026-10-21' };
     var req = JSON.parse(JSON.stringify(request));
-    if (withFallback) { headers['anthropic-beta'] = 'server-side-fallback-2026-07-01'; req.fallbacks = 'default'; }
+    // o Claude Haiku 5.5 não tem fallback no servidor (o app trata a recusa lendo de novo com o Sonnet)
+    if (withFallback && !/haiku/i.test(req.model || '')) { headers['anthropic-beta'] = 'server-side-fallback-2026-07-01'; req.fallbacks = 'default'; }
     return UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
       method: 'post', contentType: 'application/json', headers: headers,
       payload: JSON.stringify(req), muteHttpExceptions: true,

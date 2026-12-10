@@ -15,7 +15,15 @@ export function levelOf(s, refer, info) {
   return 'grave';
 }
 
-export const LEVEL_LABEL = { normal: 'Normal', info: 'Informativo', leve: 'Alteração leve', moderada: 'Alteração moderada', grave: 'Alteração importante', encaminhar: 'Encaminhar' };
+export const LEVEL_LABEL = { normal: 'Normal', info: 'Informativo', leve: 'Alteração leve', moderada: 'Alteração moderada', grave: 'Muito alterado', encaminhar: 'Encaminhar' };
+
+// limiar de "muito alterado" da literatura de um lado ('lo' | 'hi'), ou null
+function critOf(def, side, p) {
+  const t = def.mv?.[side];
+  return typeof t === 'function' ? t(p) : t || null;
+}
+const beyond = ([op, c], v) => (op === '<' ? v < c : op === '<=' ? v <= c : op === '>' ? v > c : v >= c);
+const OP = { '<': '<', '<=': '≤', '>': '>', '>=': '≥' };
 
 // cor contínua: verde (normal) -> amarelo-esverdeado (leve) -> laranja -> vermelho; roxo = encaminhar
 export function colorOf(ev) {
@@ -97,18 +105,41 @@ export function evaluate(item, p) {
     if (def.sf) ev.s = def.sf(v, p);
     else if (hi != null && v > hi) {
       ev.dir = 'alto';
-      if (item.cmp === '<') ev.s = 0; else {
+      const m = critOf(def, 'hi', p);
+      if (item.cmp === '<') ev.s = 0;
+      else if (m && m[1] > hi) {
+        // literatura: até o limiar no máximo laranja; além dele, vermelho
+        const c = m[1];
+        const top = shi != null && shi > c ? shi : c + (c - hi);
+        ev.s = beyond(m, v) ? 0.7 + 0.3 * clamp((v - c) / Math.max(1e-9, top - c)) : 0.15 + 0.47 * clamp((v - hi) / Math.max(1e-9, c - hi));
+      } else {
         const top = shi != null ? shi : hi * 3;
         ev.s = 0.15 + 0.85 * clamp((v - hi) / Math.max(1e-9, top - hi));
       }
     } else if (lo != null && v < lo) {
       ev.dir = 'baixo';
-      if (item.cmp === '>') ev.s = 0; else {
+      const m = critOf(def, 'lo', p);
+      if (item.cmp === '>') ev.s = 0;
+      else if (m && m[1] < lo) {
+        const c = m[1];
+        const bot = slo != null && slo < c ? slo : c - (lo - c);
+        ev.s = beyond(m, v) ? 0.7 + 0.3 * clamp((c - v) / Math.max(1e-9, c - bot)) : 0.15 + 0.47 * clamp((lo - v) / Math.max(1e-9, lo - c));
+      } else {
         const bot = slo != null ? slo : lo / 3;
         ev.s = 0.15 + 0.85 * clamp((lo - v) / Math.max(1e-9, lo - bot));
       }
     } else if (def.bl && v >= def.bl[0] && v < def.bl[1]) { ev.s = 0.12; ev.dir = 'limítrofe'; }
     if (def.cap) ev.s = Math.min(ev.s, def.cap);
+    // "muito alterado" pela literatura: vermelho, com o limiar e a fonte; sem ele, no máximo laranja
+    if (def.mv) {
+      for (const side of ['lo', 'hi']) {
+        const m = critOf(def, side, p);
+        if (!m || (side === 'lo' && item.cmp === '>') || (side === 'hi' && item.cmp === '<') || !beyond(m, v)) continue;
+        ev.crit = { dir: side === 'lo' ? 'baixo' : 'alto', limit: `${OP[m[0]]} ${fmtNum(m[1])}${def.u ? ' ' + def.u : ''}`, src: def.mv.src };
+        ev.s = Math.max(ev.s, 0.7);
+      }
+      if (!ev.crit) ev.s = Math.min(ev.s, 0.62);
+    }
     if (def.ref) ev.refer = def.ref(v, p) || null;
     if (def.txt) ev.txt = def.txt(v, p) || '';
   }

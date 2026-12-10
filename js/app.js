@@ -4,12 +4,12 @@
 // Nenhum dado de exame é persistido: tudo fica em memória até fechar a página.
 // =============================================================================
 import { ORGANS, BY_KEY, GROUP_ORDER, stripAccents } from './refs.js';
-import { pdfToText, imageToText, parseMeta, parseLabs } from './parser.js';
+import { pdfToText, pdfToImages, imageToJpeg, imageToText, usableText, parseMeta, parseLabs } from './parser.js';
 import { isImagingOrEcg, parseImaging } from './imaging.js';
 import { evaluate, addDerived, fmtNum, LEVEL_LABEL, colorOf } from './engine.js';
 import { createBody } from './body3d.js';
 import { renderInsulin, syncInsulin } from './insulin.js';
-import { aiInterpret, saveToSheet, pingScript, DEFAULT_MODEL } from './ai.js';
+import { aiInterpret, saveToSheet, pingScript, DEFAULT_MODEL, fmtUsd, modelName } from './ai.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -133,21 +133,36 @@ $('#btn-clear').addEventListener('click', () => {
 
 function setStatus(msg, err = false) { const s = $('#status'); s.textContent = msg; s.classList.toggle('err', !!err); }
 
+const aiReady = () => (settings.mode === 'claude' && settings.apiKey) || (settings.mode === 'appsscript' && settings.scriptUrl && settings.scriptToken);
+const isImage = (f) => /^image\//.test(f.type) || /\.(jpe?g|png|webp|bmp|gif|heic)$/i.test(f.name || '');
+
 async function handleFiles(files) {
-  for (const f of files) {
+  // fotos escolhidas juntas são páginas do mesmo laudo: com IA vão numa leitura só (Claude Sonnet 5.5)
+  const photos = files.filter(isImage);
+  if (photos.length && aiReady()) {
+    const name = photos.length > 1 ? `${photos.length} fotos (${photos[0].name || 'foto'}…)` : photos[0].name || 'foto';
+    try {
+      setStatus(`Preparando ${name}…`);
+      await interpretImages(await Promise.all(photos.map(imageToJpeg)), name);
+    } catch (e) {
+      console.error(e);
+      setStatus(`IA indisponível para a foto (${e.message}). Usando o OCR local…`, true);
+      for (const f of photos) await ocrFile(f);
+    }
+  } else for (const f of photos) await ocrFile(f);
+
+  for (const f of files.filter((x) => !isImage(x))) {
     try {
       const name = f.name || 'arquivo';
       if (/\.pdf$/i.test(name) || f.type === 'application/pdf') {
         setStatus(`Lendo ${name}…`);
-        const text = await pdfToText(await f.arrayBuffer());
-        if (text.replace(/\s/g, '').length < 40) { setStatus(`${name}: PDF sem texto (digitalizado). Envie uma foto/print das páginas para usar o OCR.`, true); continue; }
-        await interpret(text, name);
-      } else if (/^image\//.test(f.type) || /\.(jpe?g|png|webp|bmp|gif|heic)$/i.test(name)) {
-        setStatus(`Reconhecendo texto (OCR) de ${name}… a 1ª vez baixa o modelo de português (~10 MB).`);
-        const text = await imageToText(f, (st, p) => setStatus(`OCR ${name}: ${st} ${Math.round(p * 100)}%`));
-        setStatus('');
-        const rev = await reviewText(text, `Revisar OCR – ${name}`, 'Confira e corrija o texto reconhecido antes de interpretar (principalmente números, vírgulas e unidades).');
-        if (rev && rev.trim()) await interpret(rev, name);
+        const buf = await f.arrayBuffer();
+        const text = await pdfToText(buf.slice(0));
+        if (usableText(text)) { await interpret(text, name); continue; }
+        // PDF escaneado (ou com fonte sem mapa de caracteres): as páginas vão como imagem para o Claude Sonnet 5.5
+        if (!aiReady()) { setStatus(`${name}: PDF sem texto legível (escaneado). Ative um modo de IA em ⚙︎ Configurações para ler as páginas como imagem, ou envie fotos das páginas para o OCR.`, true); continue; }
+        setStatus(`${name}: PDF escaneado – preparando as páginas…`);
+        await interpretImages(await pdfToImages(buf), name);
       } else {
         await interpret(await f.text(), name);
       }
@@ -157,6 +172,36 @@ async function handleFiles(files) {
     }
   }
 }
+
+async function ocrFile(f) {
+  const name = f.name || 'foto';
+  try {
+    setStatus(`Reconhecendo texto (OCR) de ${name}… a 1ª vez baixa o modelo de português (~10 MB).`);
+    const text = await imageToText(f, (st, p) => setStatus(`OCR ${name}: ${st} ${Math.round(p * 100)}%`));
+    setStatus('');
+    const rev = await reviewText(text, `Revisar OCR – ${name}`, 'Confira e corrija o texto reconhecido antes de interpretar (principalmente números, vírgulas e unidades).');
+    if (rev && rev.trim()) await interpret(rev, name);
+  } catch (e) {
+    console.error(e);
+    setStatus(`Erro ao ler ${name}: ${e.message}`, true);
+  }
+}
+
+// foto ou PDF escaneado: só a IA lê (o leitor local precisa de texto)
+async function interpretImages(images, name) {
+  setStatus(`Lendo ${name} com ${modelName(settings.model) || 'Claude Sonnet 5.5'} (imagem)…`);
+  const out = await aiInterpret({ images }, settings);
+  const meta = { ...out.meta };
+  const items = out.items.map((i) => ({ ...i, date: i.date || meta.date || null }));
+  const ai = { model: out.model, cost: out.cost };
+  setStatus(items.length ? `${name}: ${items.length} resultados lidos (${aiLabel(ai)}). Confira os números com o laudo.` : `${name}: a IA não achou resultados nas imagens.`, !items.length);
+  state.docs.push({ id: ++docSeq, name, meta, items, via: 'IA (imagem)', img: false, ai });
+  fillPatientFromDocs();
+  renderDocs();
+  patientChanged();
+}
+
+const aiLabel = (ai) => [modelName(ai.model), ai.cost != null ? fmtUsd(ai.cost) : ''].filter(Boolean).join(' · ');
 
 function reviewText(text, title, sub) {
   const d = $('#dlg-text');
@@ -180,26 +225,26 @@ async function interpret(text, name) {
   const meta = parseMeta(text);
   const img = isImagingOrEcg(text);
   let items = img ? parseImaging(text, meta) : parseLabs(text, meta);
-  let via = 'local'; let aiErr = false;
-  const aiReady = (settings.mode === 'claude' && settings.apiKey) || (settings.mode === 'appsscript' && settings.scriptUrl && settings.scriptToken);
-  if (aiReady) {
-    setStatus(`Interpretando ${name} com IA…`);
+  let via = 'local'; let aiErr = false; let ai = null;
+  if (aiReady()) {
+    setStatus(`Interpretando ${name} com ${modelName(settings.model) || 'Claude Haiku 5.5'}…`);
     try {
-      const out = await aiInterpret(settings.strip ? scrub(text, meta) : text, settings);
+      const out = await aiInterpret({ text: settings.strip ? scrub(text, meta) : text }, settings);
+      ai = { model: out.model, cost: out.cost };
       for (const [k, v] of Object.entries(out.meta)) if (meta[k] == null && k !== 'name') meta[k] = v;
-      const ai = out.items.map((i) => ({ ...i, date: i.date || meta.date || null }));
+      const aiItems = out.items.map((i) => ({ ...i, date: i.date || meta.date || null }));
       if (settings.merge) {
         const have = new Set(items.map((i) => `${i.key}|${i.date}`));
         const organCat = new Set(items.filter((i) => i.category !== 'lab').flatMap((i) => i.organs.map((o) => `${i.category}|${o}`)));
         const map = { imagem: 'imaging', ecg: 'ecg' };
-        for (const a of ai) {
+        for (const a of aiItems) {
           if (a.key.startsWith('ai:')) {
             if (a.category !== 'lab' && a.organs.some((o) => organCat.has(`${map[a.category] || a.category}|${o}`) || organCat.has(`${a.category}|${o}`))) continue;
           } else if (have.has(`${a.key}|${a.date}`)) continue;
           items.push(a);
         }
         via = 'local+IA';
-      } else { items = ai; via = 'IA'; }
+      } else { items = aiItems; via = 'IA'; }
       setStatus('');
     } catch (e) {
       console.error(e);
@@ -208,16 +253,20 @@ async function interpret(text, name) {
     }
   } else if (settings.mode !== 'local') checkModeReady();
   if (!items.length) setStatus(`${name}: nenhum resultado reconhecido. Tente “Colar texto” e revisar, ou o modo IA.`, true);
-  else if (!aiErr) setStatus(`${name}: ${items.length} resultados lidos.`);
+  else if (!aiErr) setStatus(`${name}: ${items.length} resultados lidos${ai ? ` (${aiLabel(ai)})` : ''}.`);
   for (const it of items) if (!it.date) it.date = meta.date || null;
-  state.docs.push({ id: ++docSeq, name, meta, items, via, img });
+  state.docs.push({ id: ++docSeq, name, meta, items, via, img, ai });
   fillPatientFromDocs();
   renderDocs();
   patientChanged();
 }
 
 function renderDocs() {
-  $('#docs').innerHTML = state.docs.map((d) => `<div class="doc"><span>${d.img ? '🩻' : '🧪'}</span><span class="nm" title="${esc(d.name)}">${esc(d.name)}</span><span class="muted">${fmtDate(d.meta.date)} · ${d.items.length} itens${d.via !== 'local' ? ' · ' + d.via : ''}</span><button data-rm="${d.id}" title="Remover">✕</button></div>`).join('');
+  const paid = state.docs.filter((d) => d.ai);
+  const total = paid.reduce((t, d) => t + (d.ai.cost || 0), 0);
+  const unknown = paid.some((d) => d.ai.cost == null);
+  $('#docs').innerHTML = state.docs.map((d) => `<div class="doc"><span>${d.img ? '🩻' : '🧪'}</span><span class="nm" title="${esc(d.name)}">${esc(d.name)}</span><span class="muted">${fmtDate(d.meta.date)} · ${d.items.length} itens${d.via !== 'local' ? ' · ' + d.via : ''}${d.ai ? ` · <span title="${esc(modelName(d.ai.model))} – custo pelos tokens que a API cobrou">${d.ai.cost != null ? fmtUsd(d.ai.cost) : esc(modelName(d.ai.model))}</span>` : ''}</span><button data-rm="${d.id}" title="Remover">✕</button></div>`).join('')
+    + (paid.length ? `<div class="doc-cost muted small" title="Soma do custo de IA dos laudos carregados (pelos tokens que a API cobrou)">Custo de IA dos laudos: <b>${fmtUsd(total)}</b>${unknown ? ' + modelo sem preço conhecido' : ''}</div>` : '');
   $$('#docs [data-rm]').forEach((b) => b.addEventListener('click', () => {
     state.docs = state.docs.filter((d) => d.id !== +b.dataset.rm); fillPatientFromDocs(); renderDocs(); patientChanged();
   }));
@@ -350,6 +399,7 @@ function renderList() {
         <span class="nm">${esc(r.name)} ${r.src === 'IA' ? '<span class="ai-tag">IA</span>' : ''}</span>
         <span class="val">${valueHTML(r)}</span>
         <div class="sub">${lvl}${r.ev.ref ? `<span>Ref.: ${esc(r.ev.ref)}</span>` : ''}<span>${fmtDate(r.date)}</span>${trendHTML(r)}</div>
+        ${r.ev.crit ? `<div class="crit">Muito ${r.ev.crit.dir}: ${esc(r.ev.crit.limit)} <small>Fonte: ${esc(r.ev.crit.src)}</small></div>` : ''}
         ${r.ev.txt ? `<div class="txt">${esc(r.ev.txt)}</div>` : ''}
         <div class="detail">${r.category !== 'lab' && r.text ? `<div>Laudo: “${esc(r.text)}”</div>` : ''}<div>Lido: ${esc(r.line || '')}</div>${BY_KEY[r.key]?.src ? `<div>Fonte da referência: ${esc(BY_KEY[r.key].src)}</div>` : ''}<div>Órgão(s): ${(r.organs || []).map((o) => esc(ORGANS[o] || o)).join(', ')} · Documento: ${esc(r.doc || '')}</div>${historyHTML(r)}</div>
       </div>`;
@@ -471,7 +521,7 @@ function exportRows() {
   return state.all.map((r) => ({
     paciente: name, sexo: p.sex || '', idade: p.age || '', data: r.date || '', grupo: r.group || '', exame: r.name,
     valor: r.value != null ? r.value : r.text || '', unidade: r.unit || '', referencia: r.ev.ref || '', nivel: LEVEL_LABEL[r.ev.level],
-    encaminhar: r.ev.refer ? `${r.ev.refer.esp}${r.ev.refer.motivo ? ': ' + r.ev.refer.motivo : ''}` : '', interpretacao: r.ev.txt || '',
+    encaminhar: r.ev.refer ? `${r.ev.refer.esp}${r.ev.refer.motivo ? ': ' + r.ev.refer.motivo : ''}` : '', interpretacao: [r.ev.crit ? `Muito ${r.ev.crit.dir} (${r.ev.crit.limit}; fonte: ${r.ev.crit.src})` : '', r.ev.txt || ''].filter(Boolean).join(' – '),
     orgaos: (r.organs || []).map((o) => ORGANS[o] || o).join(', '),
   }));
 }
