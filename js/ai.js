@@ -176,15 +176,17 @@ export async function aiInterpret(input, settings) {
   }
   const meta = {};
   const pc = out.paciente || {};
+  // dates come from a document read by the AI: only AAAA-MM-DD goes on (they end up in the page's HTML)
+  const isoDate = (d) => (typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d.trim()) ? d.trim() : null);
   if (pc.sexo === 'F' || pc.sexo === 'M') meta.sex = pc.sexo;
   if (pc.idade) meta.age = Math.round(pc.idade);
   if (pc.peso_kg) meta.weight = pc.peso_kg;
   if (pc.altura_cm) meta.height = pc.altura_cm;
-  if (pc.data_exame) meta.date = pc.data_exame;
+  if (isoDate(pc.data_exame)) meta.date = isoDate(pc.data_exame);
   if (pc.nome) meta.name = pc.nome;
   const items = (out.achados || []).map((a) => {
     const def = a.chave && BY_KEY[a.chave];
-    const date = a.data || meta.date || null;
+    const date = isoDate(a.data) || meta.date || null;
     if (def && (a.valor != null || def.t === 'q')) {
       return { key: def.k, name: def.n, value: a.valor ?? undefined, text: a.valor == null ? a.texto || '' : undefined, unit: def.u, date, category: 'lab', group: def.g, organs: def.o, line: `IA: ${a.exame} ${a.valor ?? a.texto ?? ''} ${a.unidade || ''}`, src: 'IA' };
     }

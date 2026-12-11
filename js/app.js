@@ -14,7 +14,7 @@ import { aiInterpret, saveToSheet, pingScript, DEFAULT_MODEL, fmtUsd, modelName 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmtDate = (d) => (d ? d.split('-').reverse().join('/') : 's/ data');
+const fmtDate = (d) => (!d ? 's/ data' : /^\d{4}-\d{2}-\d{2}$/.test(d) ? d.split('-').reverse().join('/') : esc(d));
 const RANK = (ev) => (ev.refer ? 2 + ev.s : ev.info ? -0.5 : ev.s);
 
 // ------------------------------------------------------------------ ESTADO
@@ -299,7 +299,7 @@ function refresh() {
   // datas
   const dates = [...new Set(state.all.map((r) => r.date || 's/d'))].sort().reverse();
   const sel = $('#f-date'); const cur = sel.value;
-  sel.innerHTML = `<option value="latest">Mais recente de cada exame</option>` + dates.map((d) => `<option value="${d}">${d === 's/d' ? 'Sem data' : fmtDate(d)}</option>`).join('');
+  sel.innerHTML = `<option value="latest">Mais recente de cada exame</option>` + dates.map((d) => `<option value="${esc(d)}">${d === 's/d' ? 'Sem data' : fmtDate(d)}</option>`).join('');
   if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
   state.rows = currentRows();
   paintBody();
